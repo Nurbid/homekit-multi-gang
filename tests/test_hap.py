@@ -1,6 +1,8 @@
 """Real HAP-python tests. Install HAP-python==5.2.0 to enable this module."""
 
 import asyncio
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 
@@ -95,7 +97,8 @@ def test_identity_persists_with_same_order(setup_group):
 def test_apple_home_labels_and_legacy_iids(setup_group):
     """The new labels must not move existing switch or Name characteristic IDs."""
     build, _ = setup_group
-    driver, _ = build()
+    driver, group = build()
+    assert group.set_labels_published(True)
     accessory = driver.get_accessories()["accessories"][1]
     assert accessory["aid"] == 2
     services = [s for s in accessory["services"] if s["type"] == "49"]
@@ -110,3 +113,127 @@ def test_apple_home_labels_and_legacy_iids(setup_group):
         configured_ids.add(chars["E3"]["iid"])
     assert len(configured_ids) == 4
     assert min(configured_ids) > legacy[-1][-1]
+
+def _switches(driver):
+    return [
+        s for s in driver.get_accessories()["accessories"][1]["services"]
+        if s["type"] == "49"
+    ]
+
+
+def _ids(services):
+    return [(s["iid"], tuple(c["iid"] for c in s["characteristics"] if c["type"] != "E3")) for s in services]
+
+
+def _has_labels(services):
+    return [any(c["type"] == "E3" for c in s["characteristics"]) for s in services]
+
+
+def _start(driver):
+    driver.http_server.async_start = AsyncMock()
+    driver.http_server.async_stop = Mock()
+    driver.async_persist = Mock()
+    driver.async_update_advertisement = Mock()
+    driver.loop.run_until_complete(driver.async_start())
+
+
+def _pair(driver):
+    identifier = str(uuid4()).encode()
+    assert driver.pair(identifier, bytes(range(32)), b"\x01")
+    return next(iter(driver.state.paired_clients))
+
+
+def test_publish_once_after_paired_read_and_keep_switch_ids(setup_group):
+    build, writes = setup_group
+    driver, group = build()
+    driver.label_settle_seconds = 0
+    _start(driver)
+    try:
+        old = _switches(driver)
+        assert _has_labels(old) == [False] * 4
+        assert driver._label_timer is None
+        _pair(driver)
+        assert driver._label_timer is None
+        _ = driver.accessories_hash
+        assert driver._label_timer is None
+        before = driver.state.config_version
+        assert _has_labels(_switches(driver)) == [False] * 4
+        timer = driver._label_timer
+        assert timer is not None
+        assert _has_labels(_switches(driver)) == [False] * 4
+        assert driver._label_timer is timer
+        driver.loop.run_until_complete(asyncio.sleep(0))
+        new = _switches(driver)
+        assert _has_labels(new) == [True] * 4
+        assert _ids(new) == _ids(old)
+        assert driver.state.config_version == before + 1
+        assert driver.state.paired
+        driver.async_update_advertisement.assert_called_once()
+        for member, service in zip(MEMBERS, new, strict=True):
+            on = next(c for c in service["characteristics"] if c["type"] == "25")["iid"]
+            group.sync(member["entity_id"], False, notify=False)
+            group.iid_manager.get_obj(on).client_update_value(True)
+        assert writes == [(m["entity_id"], True) for m in MEMBERS]
+        driver.loop.run_until_complete(asyncio.sleep(0))
+        assert driver.state.config_version == before + 1
+    finally:
+        driver.loop.run_until_complete(driver.async_stop())
+
+
+def test_existing_pairing_keeps_labels_and_schema_on_restart(setup_group):
+    build, _ = setup_group
+    old, old_group = build()
+    _pair(old)
+    old_group.set_labels_published(True)
+    old.state.set_accessories_hash(old.accessories_hash)
+    expected = _switches(old)
+    old.persist()
+    old.loop.run_until_complete(asyncio.sleep(0))
+    new, _ = build()
+    _start(new)
+    try:
+        assert new.state.paired_clients == old.state.paired_clients
+        assert new.state.mac == old.state.mac
+        assert new.state.config_version == old.state.config_version
+        assert _switches(new) == expected
+        assert new._label_timer is None
+    finally:
+        new.loop.run_until_complete(new.async_stop())
+
+
+def test_last_unpair_resets_label_schema_for_next_setup(setup_group):
+    build, _ = setup_group
+    driver, group = build()
+    driver.label_settle_seconds = 0
+    _start(driver)
+    try:
+        identifier = _pair(driver)
+        _switches(driver)
+        driver.loop.run_until_complete(asyncio.sleep(0))
+        first = _switches(driver)
+        assert _has_labels(first) == [True] * 4
+        await_count = driver.async_update_advertisement.call_count
+        driver.unpair(identifier)
+        assert not driver.state.paired
+        assert _has_labels(_switches(driver)) == [False] * 4
+        assert driver.async_update_advertisement.call_count == await_count
+        assert not group.labels_published
+        _pair(driver)
+        _switches(driver)
+        driver.loop.run_until_complete(asyncio.sleep(0))
+        assert _switches(driver) == first
+    finally:
+        driver.loop.run_until_complete(driver.async_stop())
+
+
+def test_stop_cancels_pending_label_timer(setup_group):
+    build, _ = setup_group
+    driver, group = build()
+    _start(driver)
+    _pair(driver)
+    _switches(driver)
+    timer = driver._label_timer
+    assert timer is not None
+    driver.loop.run_until_complete(driver.async_stop())
+    assert timer.cancelled()
+    assert not group.labels_published

@@ -25,6 +25,8 @@ After this repository is public, add its URL in HACS using **Custom repositories
 
 ## Configure and pair
 
+On a new pairing, Apple Home may show generic switch names initially. The bridge publishes configured names about 30 seconds after the first paired read; reopen the accessory if the names have not refreshed. This does not guarantee a refresh of names cached by an earlier pairing. Do not remove a working bridge just to refresh names.
+
 1. Give the group a name, for example **Aircon Zones**. Select only the individual zone switches. Leave the main air conditioner power switch out unless you specifically want it as its own control.
 2. Leave the address blank for automatic LAN IP selection, or specify the Home Assistant host’s LAN IPv4 address if needed. Use an unused TCP port. Each bridge entry needs its own port; the integration defaults to 51840 or higher.
 3. Label the switches in the order shown on the second configuration screen.
