@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asyncio import TimerHandle
 from collections.abc import Callable
 
 from pyhap.accessory import Accessory, Bridge
@@ -42,16 +43,32 @@ class MultiGangAccessory(Accessory):
             self.on_chars[entity_id] = on
             self.confirmed[entity_id] = None
             self.last_known[entity_id] = False
-        # Add display names after allocating every legacy service/characteristic IID.
-        # Existing Home controllers can keep their switch references on upgrade.
+        # Reserve label IDs once so they stay fixed through unpair/re-pair and upgrades.
+        self._configured_names = []
         for member in members:
             service = self.on_chars[member["entity_id"]].service
+            label = member["name"]
             configured = driver.loader.get_char("ConfiguredName")
-            configured.set_value(member["name"], should_notify=False)
-            service.add_characteristic(configured)
+            configured.set_value(label, should_notify=False)
             configured.broker = self
-            self.iid_manager.assign(configured)
-        # No primary switch: all services are peers. Apple Home determines presentation.
+            self._configured_names.append((service, configured, self.iid_manager.get_iid_for_obj(configured), label))
+        self.labels_published = False
+
+    def set_labels_published(self, publish: bool) -> bool:
+        """Change only the trailing label characteristics, not existing services or On IIDs."""
+        if self.labels_published == publish:
+            return False
+        for service, configured, iid, label in self._configured_names:
+            if publish:
+                configured.set_value(label, should_notify=False)
+                service.add_characteristic(configured)
+                self.iid_manager.iids[configured] = iid
+                self.iid_manager.objs[iid] = configured
+            else:
+                service.characteristics.remove(configured)
+                self.iid_manager.remove_obj(configured)
+        self.labels_published = publish
+        return True
 
     def _setter(self, entity_id, write):
         def setter(value):
@@ -84,6 +101,47 @@ class MultiGangDriver(AccessoryDriver):
     group: MultiGangAccessory | None = None
     pairing_changed: Callable[[], None] | None = None
 
+    label_settle_seconds = 30
+    _label_timer: TimerHandle | None = None
+
+    async def async_start(self):
+        # On a normal restart keep the schema already seen by an existing pairing.
+        if self.group is not None and self.state.paired:
+            self.group.set_labels_published(True)
+        await super().async_start()
+
+    async def async_stop(self):
+        self.cancel_label_publication()
+        await super().async_stop()
+
+    def cancel_label_publication(self):
+        if self._label_timer is not None:
+            self._label_timer.cancel()
+            self._label_timer = None
+
+    def get_accessories(self, include_value=True):
+        result = super().get_accessories(include_value)
+        # In HAP-python the value-bearing /accessories response requires an
+        # encrypted paired session; schema hashing calls this with False.
+        if (include_value and self.state.paired and self.group is not None
+                and not self.group.labels_published and self._label_timer is None
+                and self.aio_stop_event is not None and not self.aio_stop_event.is_set()):
+            self._label_timer = self.loop.call_later(self.label_settle_seconds, self._publish_after_pair)
+        return result
+
+    def _publish_after_pair(self):
+        self._label_timer = None
+        if self.state.paired and not self.stop_event.is_set():
+            self._update_label_schema(True)
+
+    def _update_label_schema(self, publish: bool, *, advertise: bool = True):
+        if self.group is None or not self.group.set_labels_published(publish):
+            return
+        if self.state.set_accessories_hash(self.accessories_hash):
+            self.async_persist()
+            if advertise:
+                self.async_update_advertisement()
+
     def get_characteristics(self, char_ids):
         result = super().get_characteristics(char_ids)
         if self.group is not None:
@@ -102,5 +160,9 @@ class MultiGangDriver(AccessoryDriver):
 
     def unpair(self, client_uuid):
         super().unpair(client_uuid)
+        if not self.state.paired:
+            self.cancel_label_publication()
+            # HAP-python refreshes the unpaired advertisement after replying.
+            self._update_label_schema(False, advertise=False)
         if self.pairing_changed:
             self.pairing_changed()

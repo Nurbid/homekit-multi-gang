@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 (prerelease)
+
+- Publish switch labels after the first paired accessory read and a 30-second setup grace period. Keep existing pairings and switch IDs intact.
+- Prevent bridge unload from closing Home Assistant’s shared mDNS responder.
+
 ## 0.1.2 (first public prerelease candidate)
 
 - Expose each switch label as a HomeKit configured name, preserving existing service and characteristic IDs. Verified on an existing Apple Home pairing after upgrade.

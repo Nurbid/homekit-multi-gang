@@ -25,6 +25,19 @@ def state_path(hass: HomeAssistant, entry_id: str) -> Path:
     return Path(hass.config.path(".storage", f"{DOMAIN}.{entry_id}.hap"))
 
 
+class _SharedResponder:
+    """Let HAP-python update and unregister this service without closing HA mDNS."""
+
+    def __init__(self, responder):
+        self._responder = responder
+
+    def __getattr__(self, name):
+        return getattr(self._responder, name)
+
+    async def async_close(self):
+        pass
+
+
 class MultiGangRuntime:
     """Per-entry lifecycle. No cloud calls or edits to the native HomeKit bridge."""
 
@@ -50,7 +63,7 @@ class MultiGangRuntime:
         name = self.entry.data[CONF_NAME]
         driver = MultiGangDriver(
             loop=self.hass.loop, address=address, port=self.entry.data[CONF_PORT],
-            persist_file=str(path), loader=get_loader(), async_zeroconf_instance=mdns,
+            persist_file=str(path), loader=get_loader(), async_zeroconf_instance=_SharedResponder(mdns),
             zeroconf_server=f"mg-{self.entry.entry_id.lower()}-hap.local.",
         )
         # Use HA's shared responder; the driver only unregisters this entry's service.
@@ -160,6 +173,7 @@ class MultiGangRuntime:
             if driver is None:
                 return
             driver.pairing_changed = None
+            driver.cancel_label_publication()
             try:
                 if self._started:
                     await driver.async_stop()
