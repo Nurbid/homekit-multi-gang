@@ -1,0 +1,2 @@
+pytest>=8,<10
+HAP-python==5.2.0

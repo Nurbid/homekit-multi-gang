@@ -1,0 +1,112 @@
+"""Real HAP-python tests. Install HAP-python==5.2.0 to enable this module."""
+
+import asyncio
+
+import pytest
+
+pytest.importorskip("pyhap")
+
+from mg_under_test.accessory import MultiGangAccessory, MultiGangDriver, PrivatePairingBridge
+from pyhap.characteristic import CharacteristicError
+from pyhap.loader import get_loader
+
+MEMBERS = [{"entity_id": f"switch.{name.lower()}", "name": name} for name in ("NORTH", "EAST", "SOUTH", "WEST")]
+
+
+@pytest.fixture
+def setup_group(tmp_path):
+    loop = asyncio.new_event_loop()
+    writes = []
+
+    def build(write=None):
+        driver = MultiGangDriver(loop=loop, address="127.0.0.1", port=51840,
+                                persist_file=str(tmp_path / "test.hap"), loader=get_loader(), advertise=False)
+        bridge = PrivatePairingBridge(driver, "Zones MG")
+        group = MultiGangAccessory(driver, "Zones", "test-serial", MEMBERS, write or (lambda e, v: writes.append((e, v))))
+        driver.group = group
+        bridge.add_accessory(group)
+        driver.add_accessory(bridge)
+        return driver, group
+
+    yield build, writes
+    loop.close()
+
+
+def test_one_accessory_four_services(setup_group):
+    build, _ = setup_group
+    driver, group = build()
+    for member in MEMBERS:
+        group.sync(member["entity_id"], False, notify=False)
+    payload = driver.get_accessories()["accessories"]
+    assert len(payload) == 2  # One bridge plus exactly one child accessory.
+    assert payload[1]["aid"] == 2
+    services = [service for service in payload[1]["services"] if service["type"] == "49"]
+    assert len(services) == 4
+    assert len({service["iid"] for service in services}) == 4
+    assert [next(c["value"] for c in s["characteristics"] if c["type"] == "23") for s in services] == [m["name"] for m in MEMBERS]
+
+
+def test_independent_client_writes_and_server_sync(setup_group):
+    build, writes = setup_group
+    _, group = build()
+    for member in MEMBERS:
+        group.sync(member["entity_id"], False, notify=False)
+    group.on_chars["switch.north"].client_update_value(True)
+    assert writes == [("switch.north", True)]
+    assert group.on_chars["switch.east"].value is False
+    group.sync("switch.east", True)
+    assert group.on_chars["switch.east"].value is True
+    assert writes == [("switch.north", True)]  # Server sync must not loop.
+
+
+def test_unavailable_reported_separately(setup_group):
+    build, _ = setup_group
+    driver, group = build()
+    group.sync("switch.north", True, notify=False)
+    group.sync("switch.east", None, notify=False)
+    ids = [f"2.{group.iid_manager.get_iid(group.on_chars[name])}" for name in ("switch.north", "switch.east")]
+    result = driver.get_characteristics(ids)["characteristics"]
+    assert result[0]["status"] == 0 and result[0]["value"] is True
+    assert result[1]["status"] == -70402 and "value" not in result[1]
+
+
+def test_failed_write_reverts_to_last_known(setup_group):
+    build, _ = setup_group
+
+    def reject(_entity, _value):
+        raise RuntimeError("unavailable")
+
+    _, group = build(reject)
+    group.sync("switch.north", True, notify=False)
+    group.sync("switch.north", None, notify=False)
+    with pytest.raises(CharacteristicError):
+        group.on_chars["switch.north"].client_update_value(False)
+    assert group.on_chars["switch.north"].value is True
+
+
+def test_identity_persists_with_same_order(setup_group):
+    build, _ = setup_group
+    first_driver, first = build()
+    second_driver, second = build()
+    assert first_driver.state.mac == second_driver.state.mac
+    assert [first.iid_manager.get_iid(c) for c in first.on_chars.values()] == [second.iid_manager.get_iid(c) for c in second.on_chars.values()]
+
+
+def test_apple_home_labels_and_legacy_iids(setup_group):
+    """The new labels must not move existing switch or Name characteristic IDs."""
+    build, _ = setup_group
+    driver, _ = build()
+    accessory = driver.get_accessories()["accessories"][1]
+    assert accessory["aid"] == 2
+    services = [s for s in accessory["services"] if s["type"] == "49"]
+    assert len(services) == 4
+    # v0.1.1 assigns three IIDs per Switch: service, On, then Name.
+    legacy = [(8, 9, 10), (11, 12, 13), (14, 15, 16), (17, 18, 19)]
+    configured_ids = set()
+    for service, expected, member in zip(services, legacy, MEMBERS, strict=True):
+        chars = {c["type"]: c for c in service["characteristics"]}
+        assert (service["iid"], chars["25"]["iid"], chars["23"]["iid"]) == expected
+        assert chars["23"]["value"] == chars["E3"]["value"] == member["name"]
+        configured_ids.add(chars["E3"]["iid"])
+    assert len(configured_ids) == 4
+    assert min(configured_ids) > legacy[-1][-1]

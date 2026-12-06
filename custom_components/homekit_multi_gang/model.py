@@ -1,0 +1,59 @@
+"""Dependency-free validation and state helpers."""
+
+from ipaddress import IPv4Address
+import re
+
+from .const import MAX_GANGS, MIN_GANGS, SUPPORTED_DOMAINS
+
+
+def validate_name(name: str) -> str:
+    name = name.strip()
+    if not 3 <= len(name) <= 25 or not re.search(r"[A-Za-z0-9]", name):
+        raise ValueError("invalid_name")
+    if any(ord(char) < 32 for char in name):
+        raise ValueError("invalid_name")
+    return name
+
+
+def validate_entities(entities: list[str]) -> list[str]:
+    if not MIN_GANGS <= len(entities) <= MAX_GANGS:
+        raise ValueError("entity_count")
+    if len(set(entities)) != len(entities):
+        raise ValueError("duplicate_entities")
+    for entity in entities:
+        if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity):
+            raise ValueError("invalid_entity")
+        if entity.partition(".")[0] not in SUPPORTED_DOMAINS:
+            raise ValueError("invalid_entity")
+    return list(entities)
+
+
+def validate_address(address: str) -> str:
+    """Only a locally assigned unicast IPv4 address may be configured."""
+    ip = IPv4Address(address.strip())
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip.is_link_local:
+        raise ValueError("invalid_address")
+    return str(ip)
+
+
+def members_from_labels(entities: list[str], labels: str) -> list[dict[str, str]]:
+    """Keep user-selected service order fixed for stable HAP instance IDs."""
+    validate_entities(entities)
+    names = [line.strip() for line in labels.splitlines()]
+    if len(names) != len(entities) or any(
+        not name or len(name.encode("utf-8")) > 64 or any(ord(c) < 32 for c in name)
+        for name in names
+    ):
+        raise ValueError("invalid_labels")
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError("duplicate_labels")
+    return [dict(entity_id=entity, name=name) for entity, name in zip(entities, names, strict=True)]
+
+
+def state_to_bool(state: str | None) -> bool | None:
+    """Do not treat missing, unknown or unavailable entities as off."""
+    if state == "on":
+        return True
+    if state == "off":
+        return False
+    return None
