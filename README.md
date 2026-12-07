@@ -21,7 +21,7 @@ This custom integration creates its own local HomeKit bridge entry with one mult
 
 ### HACS custom repository
 
-After this repository is public, add its URL in HACS using **Custom repositories**, selecting **Integration** as the type. Download the integration, restart Home Assistant, and add it under **Devices & services**. The first build is a prerelease; enable prereleases in HACS if needed. This is not a claim of inclusion in the default HACS directory. See [HACS custom repositories](https://hacs.xyz/docs/faq/custom_repositories/).
+In HACS, open **Custom repositories**, add `https://github.com/cenda11/homekit-multi-gang`, and select **Integration**. Download the integration, restart Home Assistant, and add it under **Devices & services**. The [stable release](https://github.com/cenda11/homekit-multi-gang/releases/latest) does not require enabling prereleases. The [default HACS catalogue submission](https://github.com/hacs/default/pull/15840) is awaiting review; use the custom repository in the meantime. See [HACS custom repositories](https://hacs.xyz/docs/faq/custom_repositories/).
 
 ## Configure and pair
 
