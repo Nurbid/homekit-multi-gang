@@ -8,12 +8,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 
 from .const import CONF_SERVICE_IDS
 from .model import merge_service_ids
 from .runtime import MultiGangRuntime, PairingQRView, state_path
 
 _LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema
 # Entry ids whose next update only records service ids and must not reload the bridge.
 _persisting_ids: set[str] = set()
 
