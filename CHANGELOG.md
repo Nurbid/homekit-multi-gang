@@ -6,10 +6,11 @@
 - Advertise the bridge under the name chosen in Home Assistant.
 - On setup, show example names, the detected address, and the next free bridge port as placeholders. Leave the address and port blank to keep that choice. The suggestion skips ports saved by another HomeKit bridge and any port this host cannot open.
 - After pairing, and when editing a service, explain that Apple Home may briefly show Switch, Switch 2, Switch 3 until it accepts each entity name.
+- On setup and when editing a service, set an Apple Home name for each entity. The field is labeled with the entity ID, a blank field keeps the Home Assistant name, and tiles may share a name.
 
 ## 0.1.5
 
-- Use each entity's Home Assistant friendly name as its Apple Home name. Setup no longer asks for a separate label list.
+- Use each entity's Home Assistant friendly name as the suggested Apple Home name.
 
 ## 0.1.4
 

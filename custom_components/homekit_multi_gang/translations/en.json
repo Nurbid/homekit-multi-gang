@@ -27,9 +27,8 @@
         }
       },
       "labels": {
-        "title": "Name each gang",
-        "description": "Enter one unique label per line, in this exact order: {entities}. Labels are visible to Apple Home.",
-        "data": {"labels": "Gang labels"}
+        "title": "Set Apple Home names",
+        "description": "Type a name for each Apple Home tile, or leave the field blank to keep the Home Assistant name shown in grey. Tiles can share a name."
       }
     },
     "error": {
@@ -45,7 +44,7 @@
       "duplicate_labels": "Each gang label must be unique."
     },
     "create_entry": {
-      "default": "After pairing this bridge, Apple Home may briefly show Switch, Switch 2, Switch 3\u2026 until it accepts Home Assistant's entity names.\n\nIf the names haven't updated after 30 seconds, force-quit and relaunch your Home app, then check again."
+      "default": "After pairing this bridge, Apple Home may briefly show Switch, Switch 2, Switch 3\u2026 until it accepts each name.\n\nIf the names haven't updated after 30 seconds, force-quit and relaunch your Home app, then check again."
     },
     "abort": {
       "duplicate_name": "Another setup flow has already created this accessory name.",
@@ -56,14 +55,13 @@
     "step": {
       "init": {
         "title": "Edit service",
-        "description": "Add or remove switches, input booleans, or lights and the paired HomeKit bridge will be updated.\n\nThe HomeKit pairing stays, and Apple Home is asked to refresh this bridge. A new switch may briefly show as Switch, Switch 2, Switch 3\u2026 until it accepts the Home Assistant entity name. If a name is still generic, force-quit and relaunch the Home app, then check again.",
+        "description": "Add or remove switches, input booleans, or lights and the paired HomeKit bridge will be updated.\n\nThe HomeKit pairing stays, and Apple Home is asked to refresh this bridge. A new switch may briefly show as Switch, Switch 2, Switch 3\u2026 until it accepts its name. If a name is still generic, force-quit and relaunch the Home app, then check again.",
         "data": {"entities": "Switches, input booleans, or lights"},
         "data_description": {"entities": "Select the original individual entities, not a group helper."}
       },
       "labels": {
-        "title": "Name each gang",
-        "description": "Enter one unique label per line, in this exact order: {entities}. Labels are visible to Apple Home.",
-        "data": {"labels": "Gang labels"}
+        "title": "Set Apple Home names",
+        "description": "Type a name for each Apple Home tile, or leave the field blank to keep the Home Assistant name shown in grey. Tiles can share a name."
       }
     },
     "error": {
